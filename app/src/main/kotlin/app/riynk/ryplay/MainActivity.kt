@@ -1120,16 +1120,15 @@ private fun TransportButton(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (prominent) accentColor else Color.White.copy(alpha = 0.07f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         BasicText(
             symbol,
             style = TextStyle(
-                color = if (prominent) pageBackground else mainText,
-                fontSize = if (prominent) 22.sp else 17.sp,
-                fontWeight = FontWeight.SemiBold
+                color = Color(0xFF202127),
+                fontSize = if (prominent) 25.sp else 18.sp,
+                fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Medium
             )
         )
     }
