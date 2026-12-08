@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +95,7 @@ import com.moriafly.salt.ui.material.glass
 import com.moriafly.salt.ui.material.glassSource
 import com.moriafly.salt.ui.material.rememberGlassSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -193,6 +195,9 @@ private fun RYPLAYApp() {
     var durationMs by remember { mutableStateOf(0L) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
+    var activeQueue by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var sleepTimerActive by remember { mutableStateOf(false) }
+    var sleepTimerJob by remember { mutableStateOf<Job?>(null) }
 
     DisposableEffect(controller) {
         val activeController = controller
@@ -265,6 +270,7 @@ private fun RYPLAYApp() {
         val activeController = controller ?: return
         if (queue.isEmpty()) return
         val safeIndex = startIndex.coerceIn(queue.indices)
+        activeQueue = queue
         activeController.setMediaItems(queue.map(::mediaItem), safeIndex, 0L)
         activeController.prepare()
         activeController.play()
@@ -273,6 +279,20 @@ private fun RYPLAYApp() {
     fun togglePlayback() {
         val activeController = controller ?: return
         if (activeController.isPlaying) activeController.pause() else activeController.play()
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerActive = minutes != null
+        if (minutes != null) {
+            sleepTimerJob = coroutineScope.launch {
+                delay(minutes * 60_000L)
+                controller?.pause()
+                sleepTimerActive = false
+                sleepTimerJob = null
+            }
+        }
     }
 
     BackHandler(enabled = nowPlayingOpen) {
@@ -311,11 +331,13 @@ private fun RYPLAYApp() {
             if (showNowPlaying && currentTrack != null) {
                 NowPlayingScreen(
                     track = currentTrack,
+                    queue = activeQueue,
                     isPlaying = isPlaying,
                     positionMs = positionMs,
                     durationMs = durationMs,
                     shuffleEnabled = shuffleEnabled,
                     repeatMode = repeatMode,
+                    sleepTimerActive = sleepTimerActive,
                     onBack = { nowPlayingOpen = false },
                     onToggle = ::togglePlayback,
                     onPrevious = { controller?.seekToPreviousMediaItem() },
@@ -332,7 +354,14 @@ private fun RYPLAYApp() {
                                 else -> Player.REPEAT_MODE_OFF
                             }
                         }
-                    }
+                    },
+                    onSelectQueueItem = { index ->
+                        controller?.let { active ->
+                            active.seekTo(index, 0L)
+                            active.play()
+                        }
+                    },
+                    onSetSleepTimer = ::setSleepTimer
                 )
             } else {
                 LibraryScreen(
@@ -1147,19 +1176,25 @@ private fun EmptyLibraryState(
 @Composable
 private fun NowPlayingScreen(
     track: Track,
+    queue: List<Track>,
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
     shuffleEnabled: Boolean,
     repeatMode: Int,
+    sleepTimerActive: Boolean,
     onBack: () -> Unit,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onCycleRepeat: () -> Unit,
+    onSelectQueueItem: (Int) -> Unit,
+    onSetSleepTimer: (Int?) -> Unit
 ) {
+    var queueSheetOpen by remember { mutableStateOf(false) }
+    var sleepTimerSheetOpen by remember { mutableStateOf(false) }
     val artworkTint = rememberArtworkTint(track.artworkUri)
     // Keep the album artwork's hue visible in the player wallpaper. A light
     // blend preserves contrast while avoiding the previous near-white wash.
@@ -1332,8 +1367,8 @@ private fun NowPlayingScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PlayerActionButton(
@@ -1341,6 +1376,12 @@ private fun NowPlayingScreen(
                     active = shuffleEnabled,
                     description = "Shuffle",
                     onClick = onToggleShuffle
+                )
+                PlayerActionButton(
+                    symbol = "◷",
+                    active = sleepTimerActive,
+                    description = "Sleep timer",
+                    onClick = { sleepTimerSheetOpen = true }
                 )
                 PlayerActionButton(
                     symbol = when (repeatMode) {
@@ -1352,9 +1393,147 @@ private fun NowPlayingScreen(
                     description = "Repeat",
                     onClick = onCycleRepeat
                 )
+                PlayerActionButton(
+                    symbol = "☷",
+                    active = queueSheetOpen,
+                    description = "Queue",
+                    onClick = { queueSheetOpen = true }
+                )
             }
 
             Spacer(Modifier.height(12.dp))
+        }
+
+        if (queueSheetOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .clickable { queueSheetOpen = false }
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(Color(0xFFF2F0EB))
+                    .padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 24.dp)
+            ) {
+                BasicText(
+                    "Playing queue",
+                    style = TextStyle(color = Color(0xFF202127), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(Modifier.height(4.dp))
+                BasicText(
+                    "${queue.size} songs",
+                    style = TextStyle(color = Color(0xFF76767B), fontSize = 11.sp)
+                )
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 390.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    itemsIndexed(queue, key = { _, queuedTrack -> queuedTrack.id }) { index, queuedTrack ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (queuedTrack.id == track.id) Color(0x1F202127)
+                                    else Color.Transparent
+                                )
+                                .clickable {
+                                    onSelectQueueItem(index)
+                                    queueSheetOpen = false
+                                }
+                                .padding(horizontal = 7.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AlbumArt(queuedTrack.artworkUri, Modifier.size(42.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                BasicText(
+                                    queuedTrack.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(
+                                        color = Color(0xFF202127),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (queuedTrack.id == track.id) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                BasicText(
+                                    queuedTrack.artist,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(color = Color(0xFF77777D), fontSize = 10.sp)
+                                )
+                            }
+                            if (queuedTrack.id == track.id) {
+                                BasicText("Playing", style = TextStyle(color = Color(0xFF565C6A), fontSize = 10.sp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (sleepTimerSheetOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .clickable { sleepTimerSheetOpen = false }
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(Color(0xFFF2F0EB))
+                    .padding(20.dp)
+            ) {
+                BasicText(
+                    "Sleep timer",
+                    style = TextStyle(color = Color(0xFF202127), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(Modifier.height(5.dp))
+                BasicText(
+                    if (sleepTimerActive) "A timer is currently active" else "Pause playback after",
+                    style = TextStyle(color = Color(0xFF77777D), fontSize = 12.sp)
+                )
+                Spacer(Modifier.height(15.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(15, 30, 45, 60).forEach { minutes ->
+                        SectionChip(
+                            label = "${minutes}m",
+                            selected = false,
+                            onClick = {
+                                onSetSleepTimer(minutes)
+                                sleepTimerSheetOpen = false
+                            }
+                        )
+                    }
+                }
+                if (sleepTimerActive) {
+                    Spacer(Modifier.height(12.dp))
+                    SectionChip(
+                        label = "Cancel timer",
+                        selected = true,
+                        onClick = {
+                            onSetSleepTimer(null)
+                            sleepTimerSheetOpen = false
+                        }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                SectionChip(
+                    label = "Close",
+                    selected = false,
+                    onClick = { sleepTimerSheetOpen = false }
+                )
+            }
         }
     }
 }
