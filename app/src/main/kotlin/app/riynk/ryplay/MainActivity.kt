@@ -802,7 +802,7 @@ private fun LibraryScreen(
                     )
                 } else {
                     playlists.forEach { playlist ->
-                        LibraryDrawerItem("♫", playlist.name, false) {
+                        LibraryDrawerItem("music", playlist.name, false) {
                             trackForPlaylist?.let { onAddTrackToPlaylist(it, playlist.id) }
                             trackForPlaylist = null
                         }
@@ -1762,7 +1762,7 @@ private fun AlbumArt(uri: Uri?, modifier: Modifier = Modifier) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-            BasicText("♫", style = TextStyle(color = Color.White.copy(alpha = 0.85f), fontSize = 34.sp))
+            RyplayIcon(name = "music", color = Color.White.copy(alpha = 0.85f), size = 34.dp)
         }
     }
 }
