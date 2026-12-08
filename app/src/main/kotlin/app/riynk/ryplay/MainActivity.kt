@@ -1044,7 +1044,7 @@ private fun MiniPlayer(
                 .fillMaxSize()
                 .glass(
                     source = glassSource,
-                    shape = RoundedCornerShape(19.dp),
+                    shape = RoundedCornerShape(34.dp),
                     effect = GlassEffect.Blur
                 )
                 .clickable(onClick = onOpen)
