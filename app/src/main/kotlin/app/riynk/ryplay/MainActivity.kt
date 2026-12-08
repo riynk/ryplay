@@ -22,6 +22,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -171,6 +172,8 @@ private fun RYPLAYApp() {
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
 
     DisposableEffect(controller) {
         val activeController = controller
@@ -183,16 +186,28 @@ private fun RYPLAYApp() {
                     isPlaying = player.isPlaying
                     durationMs = player.duration.coerceAtLeast(0L)
                     positionMs = player.currentPosition.coerceAtLeast(0L)
+                    shuffleEnabled = player.shuffleModeEnabled
+                    repeatMode = player.repeatMode
                 }
 
                 override fun onIsPlayingChanged(isPlayingNow: Boolean) {
                     isPlaying = isPlayingNow
+                }
+
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabledNow: Boolean) {
+                    shuffleEnabled = shuffleModeEnabledNow
+                }
+
+                override fun onRepeatModeChanged(repeatModeNow: Int) {
+                    repeatMode = repeatModeNow
                 }
             }
             activeController.addListener(listener)
             currentMediaId = activeController.currentMediaItem?.mediaId
             isPlaying = activeController.isPlaying
             durationMs = activeController.duration.coerceAtLeast(0L)
+            shuffleEnabled = activeController.shuffleModeEnabled
+            repeatMode = activeController.repeatMode
             onDispose { activeController.removeListener(listener) }
         }
     }
@@ -279,11 +294,25 @@ private fun RYPLAYApp() {
                     isPlaying = isPlaying,
                     positionMs = positionMs,
                     durationMs = durationMs,
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
                     onBack = { nowPlayingOpen = false },
                     onToggle = ::togglePlayback,
                     onPrevious = { controller?.seekToPreviousMediaItem() },
                     onNext = { controller?.seekToNextMediaItem() },
-                    onSeek = { value -> controller?.seekTo(value) }
+                    onSeek = { value -> controller?.seekTo(value) },
+                    onToggleShuffle = {
+                        controller?.let { active -> active.shuffleModeEnabled = !active.shuffleModeEnabled }
+                    },
+                    onCycleRepeat = {
+                        controller?.let { active ->
+                            active.repeatMode = when (active.repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                        }
+                    }
                 )
             } else {
                 LibraryScreen(
@@ -801,121 +830,285 @@ private fun NowPlayingScreen(
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
     onBack: () -> Unit,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onSeek: (Long) -> Unit
+    onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit
 ) {
-    Column(
+    val artworkTint = rememberArtworkTint(track.artworkUri)
+    val playerBackground = Color(
+        red = 0.88f + artworkTint.red * 0.11f,
+        green = 0.87f + artworkTint.green * 0.11f,
+        blue = 0.85f + artworkTint.blue * 0.13f
+    )
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                BasicText("⌄", style = TextStyle(color = mainText, fontSize = 25.sp))
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText(
-                    "NOW PLAYING",
-                    style = TextStyle(color = mutedText, fontSize = 10.sp, letterSpacing = 2.sp)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        playerBackground,
+                        Color(0xFFF4F1EB),
+                        Color(
+                            red = (playerBackground.red * 0.96f).coerceIn(0f, 1f),
+                            green = (playerBackground.green * 0.96f).coerceIn(0f, 1f),
+                            blue = (playerBackground.blue * 0.96f).coerceIn(0f, 1f)
+                        )
+                    )
                 )
-                Spacer(Modifier.height(3.dp))
-                BasicText("RYPLAY", style = TextStyle(color = mainText, fontSize = 12.sp, fontWeight = FontWeight.Bold))
-            }
-            Spacer(Modifier.size(42.dp))
-        }
-
-        Spacer(Modifier.height(26.dp))
-        AlbumArt(
-            track.artworkUri,
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(28.dp))
-        )
-        Spacer(Modifier.height(28.dp))
-
-        Column(modifier = Modifier.fillMaxWidth()) {
-            BasicText(
-                track.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = mainText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             )
-            Spacer(Modifier.height(6.dp))
-            BasicText(
-                track.artist,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = mutedText, fontSize = 14.sp)
-            )
-        }
-
-        Spacer(Modifier.height(24.dp))
-        val safeDuration = durationMs.takeIf { it > 0L } ?: track.durationMs
-        val progress = if (safeDuration > 0L) {
-            (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-        } else 0f
-
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.13f))
-                    .pointerInput(safeDuration) {
-                        detectTapGestures { offset ->
-                            if (size.width > 0 && safeDuration > 0L) {
-                                val fraction = (offset.x / size.width).coerceIn(0f, 1f)
-                                onSeek((safeDuration * fraction).toLong())
-                            }
-                        }
-                    }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(5.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(accentColor)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BasicText(
+                        "⌄",
+                        style = TextStyle(
+                            color = Color(0xFF24252A),
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Light
+                        )
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    BasicText(
+                        track.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            color = Color(0xFF202127),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    BasicText(
+                        track.artist,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = Color(0xFF6C6D73), fontSize = 12.sp)
+                    )
+                }
+                Spacer(Modifier.size(38.dp))
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            AlbumArt(
+                track.artworkUri,
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(13.dp))
+            )
+
+            Spacer(Modifier.height(22.dp))
+
+            val safeDuration = durationMs.takeIf { it > 0L } ?: track.durationMs
+            val progress = if (safeDuration > 0L) {
+                (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x3321242A))
+                        .pointerInput(safeDuration) {
+                            detectTapGestures { offset ->
+                                if (size.width > 0 && safeDuration > 0L) {
+                                    val fraction = (offset.x / size.width).coerceIn(0f, 1f)
+                                    onSeek((safeDuration * fraction).toLong())
+                                }
+                            }
+                        }
+                        .pointerInput(safeDuration) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    if (size.width > 0 && safeDuration > 0L) {
+                                        val fraction = (offset.x / size.width).coerceIn(0f, 1f)
+                                        onSeek((safeDuration * fraction).toLong())
+                                    }
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    if (size.width > 0 && safeDuration > 0L) {
+                                        val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                        onSeek((safeDuration * fraction).toLong())
+                                    }
+                                    change.consume()
+                                }
+                            )
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .fillMaxSize()
+                            .background(Color(0xFF27282D))
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BasicText(
+                        formatTime(positionMs),
+                        style = TextStyle(color = Color(0xFF73747A), fontSize = 10.sp)
+                    )
+                    BasicText(
+                        formatTime(safeDuration),
+                        style = TextStyle(color = Color(0xFF73747A), fontSize = 10.sp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(19.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TransportButton("|◀", size = 48.dp, onClick = onPrevious)
+                TransportButton(
+                    if (isPlaying) "Ⅱ" else "▶",
+                    size = 62.dp,
+                    prominent = true,
+                    onClick = onToggle
+                )
+                TransportButton("▶|", size = 48.dp, onClick = onNext)
+            }
+
+            Spacer(Modifier.height(15.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlayerActionButton(
+                    symbol = "⤨",
+                    active = shuffleEnabled,
+                    description = "Shuffle",
+                    onClick = onToggleShuffle
+                )
+                PlayerActionButton(
+                    symbol = when (repeatMode) {
+                        Player.REPEAT_MODE_ONE -> "↻¹"
+                        Player.REPEAT_MODE_ALL -> "↻"
+                        else -> "↻"
+                    },
+                    active = repeatMode != Player.REPEAT_MODE_OFF,
+                    description = "Repeat",
+                    onClick = onCycleRepeat
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                BasicText(formatTime(positionMs), style = TextStyle(color = mutedText, fontSize = 10.sp))
-                BasicText(formatTime(safeDuration), style = TextStyle(color = mutedText, fontSize = 10.sp))
-            }
-        }
 
-        Spacer(Modifier.height(25.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TransportButton("|◀", size = 50.dp, onClick = onPrevious)
-            TransportButton(if (isPlaying) "Ⅱ" else "▶", size = 64.dp, prominent = true, onClick = onToggle)
-            TransportButton("▶|", size = 50.dp, onClick = onNext)
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
+@Composable
+private fun PlayerActionButton(
+    symbol: String,
+    active: Boolean,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        BasicText(
+            symbol,
+            style = TextStyle(
+                color = if (active) Color(0xFF202127) else Color(0xFF85858A),
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Medium
+            )
+        )
+    }
+}
+
+@Composable
+private fun rememberArtworkTint(uri: Uri?): Color {
+    val context = LocalContext.current
+    val tint by produceState(initialValue = Color(0xFFE1DCD3), key1 = uri) {
+        value = if (uri == null) {
+            Color(0xFFE1DCD3)
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val options = BitmapFactory.Options().apply { inSampleSize = 12 }
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bitmap = BitmapFactory.decodeStream(input, null, options)
+                            ?: return@use Color(0xFFE1DCD3)
+                        var red = 0L
+                        var green = 0L
+                        var blue = 0L
+                        var count = 0L
+                        val stepX = (bitmap.width / 12).coerceAtLeast(1)
+                        val stepY = (bitmap.height / 12).coerceAtLeast(1)
+                        for (x in 0 until bitmap.width step stepX) {
+                            for (y in 0 until bitmap.height step stepY) {
+                                val pixel = bitmap.getPixel(x, y)
+                                red += android.graphics.Color.red(pixel)
+                                green += android.graphics.Color.green(pixel)
+                                blue += android.graphics.Color.blue(pixel)
+                                count++
+                            }
+                        }
+                        if (count == 0L) {
+                            Color(0xFFE1DCD3)
+                        } else {
+                            Color(
+                                red = (red / count) / 255f,
+                                green = (green / count) / 255f,
+                                blue = (blue / count) / 255f
+                            )
+                        }
+                    } ?: Color(0xFFE1DCD3)
+                }.getOrDefault(Color(0xFFE1DCD3))
+            }
+        }
+    }
+    return tint
+}
 @Composable
 private fun TransportButton(
     symbol: String,
