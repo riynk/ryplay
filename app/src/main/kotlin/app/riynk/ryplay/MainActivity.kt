@@ -474,10 +474,10 @@ private fun LibraryScreen(
             ) {
                 BasicText(
                     when (selectedSection) {
-                        "Albums" -> "\${albums.size} albums"
-                        "Artists" -> "\${artists.size} artists"
-                        "Folders" -> "\${folders.size} folders"
-                        else -> "\${sortedTracks.size} songs"
+                        "Albums" -> "${albums.size} albums"
+                        "Artists" -> "${artists.size} artists"
+                        "Folders" -> "${folders.size} folders"
+                        else -> "${sortedTracks.size} songs"
                     },
                     style = TextStyle(color = mutedText, fontSize = 11.sp)
                 )
@@ -543,7 +543,7 @@ private fun LibraryScreen(
                         items(albums, key = { it.first.first + it.first.second }) { album ->
                             CollectionRow(
                                 title = album.first.first,
-                                subtitle = "\${album.first.second}  •  \${album.second.size} tracks",
+                                subtitle = "${album.first.second}  •  ${album.second.size} tracks",
                                 artwork = album.second.firstOrNull()?.artworkUri,
                                 onClick = { onPlayTracks(album.second, 0) }
                             )
@@ -559,7 +559,7 @@ private fun LibraryScreen(
                         items(artists, key = { it.first }) { artist ->
                             CollectionRow(
                                 title = artist.first,
-                                subtitle = "\${artist.second.size} tracks",
+                                subtitle = "${artist.second.size} tracks",
                                 artwork = artist.second.firstOrNull()?.artworkUri,
                                 onClick = { onPlayTracks(artist.second, 0) }
                             )
@@ -575,7 +575,7 @@ private fun LibraryScreen(
                         items(folders, key = { it.first }) { folder ->
                             CollectionRow(
                                 title = folder.first.substringAfterLast('/').ifBlank { folder.first },
-                                subtitle = "\${folder.second.size} tracks",
+                                subtitle = "${folder.second.size} tracks",
                                 artwork = folder.second.firstOrNull()?.artworkUri,
                                 onClick = { onPlayTracks(folder.second, 0) }
                             )
