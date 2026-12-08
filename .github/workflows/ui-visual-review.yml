@@ -38,9 +38,6 @@ jobs:
       - name: Build app for visual review
         run: gradle assembleDebug
 
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-
       - name: Capture Library and Now Playing screens
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -53,27 +50,31 @@ jobs:
             set -euo pipefail
             mkdir -p artifacts
 
-            # Produce a clearly labelled local-only test track with embedded cover art.
-            ffmpeg -hide_banner -loglevel error \
-              -f lavfi -i "sine=frequency=440:duration=45" \
-              -f lavfi -i "color=c=0x344970:s=600x600:d=1" \
-              -map 0:a:0 -map 1:v:0 \
-              -c:a libmp3lame -b:a 128k -c:v mjpeg \
-              -id3v2_version 3 \
-              -metadata title="RYPLAY Visual QA Track" \
-              -metadata artist="Reference Artist" \
-              -metadata album="RYPLAY UI Reference" \
-              -metadata:s:v title="Album cover" \
-              -metadata:s:v comment="Cover (front)" \
-              -disposition:v attached_pic -t 45 \
-              /tmp/ryplay-visual-qa.mp3
+            # Create a tiny local PCM WAV track with Python's standard library.
+            # It is test-only and is never distributed.
+            python3 - <<'PY'
+            import math
+            import struct
+            import wave
+            sample_rate = 22050
+            duration_seconds = 35
+            with wave.open("/tmp/RYPLAY Visual QA Track.wav", "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(sample_rate)
+                frames = bytearray()
+                for index in range(sample_rate * duration_seconds):
+                    sample = int(5000 * math.sin(2 * math.pi * 440 * index / sample_rate))
+                    frames.extend(struct.pack("<h", sample))
+                audio.writeframes(frames)
+            PY
 
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm grant app.riynk.ryplay android.permission.READ_MEDIA_AUDIO
             adb shell mkdir -p /sdcard/Music
-            adb push /tmp/ryplay-visual-qa.mp3 /sdcard/Music/ryplay-visual-qa.mp3
+            adb push "/tmp/RYPLAY Visual QA Track.wav" "/sdcard/Music/RYPLAY Visual QA Track.wav"
             adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-              -d file:///sdcard/Music/ryplay-visual-qa.mp3
+              -d file:///sdcard/Music/RYPLAY%20Visual%20QA%20Track.wav
             sleep 8
 
             adb shell am start -n app.riynk.ryplay/.MainActivity
@@ -85,13 +86,16 @@ jobs:
             adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
             adb pull /sdcard/window.xml artifacts/library-window.xml || true
             python3 - <<'PY'
-            import re
+            import xml.etree.ElementTree as ET
             from pathlib import Path
-            xml = Path("artifacts/library-window.xml").read_text(errors="ignore") if Path("artifacts/library-window.xml").exists() else ""
+            root = ET.parse("artifacts/library-window.xml").getroot()
             candidates = []
-            for match in re.finditer(r'<node[^>]*text="RYPLAY Visual QA Track"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"', xml):
-                x1, y1, x2, y2 = map(int, match.groups())
-                candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
+            for node in root.iter("node"):
+                if "RYPLAY Visual QA Track" in node.attrib.get("text", "") or "RYPLAY Visual QA Track" in node.attrib.get("content-desc", ""):
+                    match = __import__("re").fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", node.attrib.get("bounds", ""))
+                    if match:
+                        x1, y1, x2, y2 = map(int, match.groups())
+                        candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
             if not candidates:
                 raise SystemExit("Could not locate the test track in the Library list.")
             x, y = min(candidates, key=lambda p: p[1])
@@ -111,13 +115,16 @@ jobs:
             adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
             adb pull /sdcard/window.xml artifacts/mini-player-window.xml || true
             python3 - <<'PY'
-            import re
+            import xml.etree.ElementTree as ET
             from pathlib import Path
-            xml = Path("artifacts/mini-player-window.xml").read_text(errors="ignore") if Path("artifacts/mini-player-window.xml").exists() else ""
+            root = ET.parse("artifacts/mini-player-window.xml").getroot()
             candidates = []
-            for match in re.finditer(r'<node[^>]*text="RYPLAY Visual QA Track"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"', xml):
-                x1, y1, x2, y2 = map(int, match.groups())
-                candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
+            for node in root.iter("node"):
+                if "RYPLAY Visual QA Track" in node.attrib.get("text", "") or "RYPLAY Visual QA Track" in node.attrib.get("content-desc", ""):
+                    match = __import__("re").fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", node.attrib.get("bounds", ""))
+                    if match:
+                        x1, y1, x2, y2 = map(int, match.groups())
+                        candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
             if not candidates:
                 raise SystemExit("Could not locate the active Mini Player title in the UI hierarchy.")
             x, y = max(candidates, key=lambda p: p[1])
