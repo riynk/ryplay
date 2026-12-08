@@ -9,14 +9,16 @@ RYPLAY is an Android-first local music player project. Its visual direction is g
 - Songs, albums, artists, and folder groupings.
 - Search across track title, artist, and album.
 - One Media3 playback service and one shared player session.
-- Mini Player expands into Now Playing while controlling the same playback session.
+- Mini Player expands into Now Playing with an animated screen transition while controlling the same playback session.
+- Frosted-glass Mini Player shows live playback progress and supports swipe-up expansion.
+- Album artwork is attached to Media3 session metadata for system media surfaces.
 - Frosted-glass surfaces and floating bottom navigation powered by the open-source SaltUI library.
 - Album artwork loaded from the user's local media library.
 
 ## Build requirements
 
 - JDK 21
-- Android SDK Platform 37
+- Android SDK Platform 37.1
 - Android Gradle Plugin 9.3.1
 - Gradle 9.5.0 or newer within the Kotlin 2.4.20 compatibility range
 
@@ -27,11 +29,11 @@ Open this repository in Android Studio and sync the Gradle project. The GitHub A
 - App name: RYPLAY
 - Application ID: app.riynk.ryplay
 - Minimum Android: API 24
-- Target SDK: 36
+- Target SDK: 37
 
 ## Status
 
-This is the first implementation pass. The repository has not yet been built or tested on a physical Android device in this environment. The next validation step is a clean Gradle build, followed by installation and playback testing on an Android device.
+A debug APK was successfully assembled and uploaded by GitHub Actions on December 8, 2026. The player-experience polish commit is undergoing a fresh CI build. Physical-device installation, audio focus, Bluetooth/headset controls, and playback-resume behavior still require hands-on validation.
 
 ## Third-party licenses
 
