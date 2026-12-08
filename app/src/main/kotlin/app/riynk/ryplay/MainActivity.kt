@@ -20,6 +20,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -67,7 +68,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -481,7 +485,7 @@ private fun LibraryScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LibraryIconButton(symbol = "☰", onClick = { drawerOpen = true })
+                LibraryIconButton(symbol = "menu", onClick = { drawerOpen = true })
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     BasicText(
@@ -503,7 +507,7 @@ private fun LibraryScreen(
                         )
                     )
                 }
-                LibraryIconButton(symbol = "⟳", onClick = onRescan)
+                LibraryIconButton(symbol = "refresh", onClick = onRescan)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -516,7 +520,7 @@ private fun LibraryScreen(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BasicText("⌕", style = TextStyle(color = mutedText, fontSize = 21.sp))
+                RyplayIcon(name = "search", color = mutedText, size = 19.dp)
                 Spacer(Modifier.width(9.dp))
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isBlank()) {
@@ -843,23 +847,23 @@ private fun LibraryScreen(
                 )
                 Spacer(Modifier.height(26.dp))
 
-                LibraryDrawerItem("♫", "Songs", selectedSection == "Songs") {
+                LibraryDrawerItem("music", "Songs", selectedSection == "Songs") {
                     onSectionChange("Songs")
                     drawerOpen = false
                 }
-                LibraryDrawerItem("▦", "Albums", selectedSection == "Albums") {
+                LibraryDrawerItem("album", "Albums", selectedSection == "Albums") {
                     onSectionChange("Albums")
                     drawerOpen = false
                 }
-                LibraryDrawerItem("♙", "Artists", selectedSection == "Artists") {
+                LibraryDrawerItem("artist", "Artists", selectedSection == "Artists") {
                     onSectionChange("Artists")
                     drawerOpen = false
                 }
-                LibraryDrawerItem("▤", "Folders", selectedSection == "Folders") {
+                LibraryDrawerItem("folder", "Folders", selectedSection == "Folders") {
                     onSectionChange("Folders")
                     drawerOpen = false
                 }
-                LibraryDrawerItem("▰", "Playlists", selectedSection == "Playlists") {
+                LibraryDrawerItem("playlist", "Playlists", selectedSection == "Playlists") {
                     onSectionChange("Playlists")
                     drawerOpen = false
                 }
@@ -877,7 +881,7 @@ private fun LibraryScreen(
                         .padding(horizontal = 14.dp, vertical = 13.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        BasicText("⟳", style = TextStyle(color = accentColor, fontSize = 17.sp))
+                        RyplayIcon(name = "refresh", color = accentColor, size = 18.dp)
                         Spacer(Modifier.width(12.dp))
                         BasicText(
                             "Scan music",
@@ -896,6 +900,120 @@ private fun LibraryScreen(
 }
 
 @Composable
+private fun RyplayIcon(
+    name: String,
+    color: Color,
+    size: androidx.compose.ui.unit.Dp = 24.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val unit = this.size.minDimension
+        val strokeWidth = unit * 0.085f
+        val line = Stroke(width = strokeWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        fun point(x: Float, y: Float) = Offset(unit * x, unit * y)
+        fun strokePath(points: List<Offset>) {
+            if (points.size < 2) return
+            val path = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                points.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            drawPath(path, color, style = line)
+        }
+        fun filledPath(points: List<Offset>) {
+            if (points.size < 3) return
+            val path = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                points.drop(1).forEach { lineTo(it.x, it.y) }
+                close()
+            }
+            drawPath(path, color)
+        }
+
+        when (name) {
+            "menu" -> {
+                listOf(0.25f, 0.5f, 0.75f).forEach { y ->
+                    drawLine(color, point(0.18f, y), point(0.82f, y), strokeWidth, cap = line.cap)
+                }
+            }
+            "search" -> {
+                drawCircle(color, unit * 0.27f, point(0.42f, 0.42f), style = line)
+                drawLine(color, point(0.62f, 0.62f), point(0.84f, 0.84f), strokeWidth, cap = line.cap)
+            }
+            "play" -> filledPath(listOf(point(0.34f, 0.2f), point(0.78f, 0.5f), point(0.34f, 0.8f)))
+            "pause" -> {
+                drawRoundRect(color, point(0.25f, 0.2f), androidx.compose.ui.geometry.Size(unit * 0.18f, unit * 0.6f), androidx.compose.ui.geometry.CornerRadius(unit * 0.04f))
+                drawRoundRect(color, point(0.57f, 0.2f), androidx.compose.ui.geometry.Size(unit * 0.18f, unit * 0.6f), androidx.compose.ui.geometry.CornerRadius(unit * 0.04f))
+            }
+            "previous" -> {
+                drawLine(color, point(0.22f, 0.22f), point(0.22f, 0.78f), strokeWidth, cap = line.cap)
+                filledPath(listOf(point(0.75f, 0.2f), point(0.38f, 0.5f), point(0.75f, 0.8f)))
+            }
+            "next" -> {
+                drawLine(color, point(0.78f, 0.22f), point(0.78f, 0.78f), strokeWidth, cap = line.cap)
+                filledPath(listOf(point(0.25f, 0.2f), point(0.62f, 0.5f), point(0.25f, 0.8f)))
+            }
+            "more" -> {
+                listOf(0.25f, 0.5f, 0.75f).forEach { y -> drawCircle(color, unit * 0.075f, point(0.5f, y)) }
+            }
+            "shuffle" -> {
+                strokePath(listOf(point(0.17f, 0.28f), point(0.32f, 0.28f), point(0.68f, 0.72f), point(0.83f, 0.72f)))
+                strokePath(listOf(point(0.17f, 0.72f), point(0.31f, 0.72f), point(0.68f, 0.28f), point(0.83f, 0.28f)))
+                strokePath(listOf(point(0.68f, 0.17f), point(0.83f, 0.28f), point(0.68f, 0.39f)))
+                strokePath(listOf(point(0.68f, 0.61f), point(0.83f, 0.72f), point(0.68f, 0.83f)))
+            }
+            "repeat", "repeat-one" -> {
+                strokePath(listOf(point(0.25f, 0.38f), point(0.25f, 0.27f), point(0.74f, 0.27f), point(0.84f, 0.38f)))
+                strokePath(listOf(point(0.75f, 0.62f), point(0.75f, 0.73f), point(0.26f, 0.73f), point(0.16f, 0.62f)))
+                strokePath(listOf(point(0.73f, 0.17f), point(0.84f, 0.38f), point(0.63f, 0.38f)))
+                strokePath(listOf(point(0.27f, 0.83f), point(0.16f, 0.62f), point(0.37f, 0.62f)))
+                if (name == "repeat-one") {
+                    drawLine(color, point(0.5f, 0.4f), point(0.5f, 0.61f), strokeWidth * 0.85f, cap = line.cap)
+                    drawCircle(color, unit * 0.035f, point(0.5f, 0.34f))
+                }
+            }
+            "timer" -> {
+                drawCircle(color, unit * 0.34f, point(0.5f, 0.55f), style = line)
+                drawLine(color, point(0.5f, 0.55f), point(0.5f, 0.34f), strokeWidth, cap = line.cap)
+                drawLine(color, point(0.5f, 0.55f), point(0.66f, 0.62f), strokeWidth, cap = line.cap)
+                drawLine(color, point(0.4f, 0.12f), point(0.6f, 0.12f), strokeWidth, cap = line.cap)
+                drawLine(color, point(0.5f, 0.12f), point(0.5f, 0.2f), strokeWidth, cap = line.cap)
+            }
+            "queue", "playlist" -> {
+                listOf(0.29f, 0.5f, 0.71f).forEach { y ->
+                    drawCircle(color, unit * 0.045f, point(0.2f, y))
+                    drawLine(color, point(0.34f, y), point(0.82f, y), strokeWidth, cap = line.cap)
+                }
+            }
+            "refresh" -> {
+                drawArc(color, 200f, 280f, false, point(0.18f, 0.18f), androidx.compose.ui.geometry.Size(unit * 0.64f, unit * 0.64f), style = line)
+                strokePath(listOf(point(0.19f, 0.28f), point(0.2f, 0.12f), point(0.37f, 0.17f)))
+                strokePath(listOf(point(0.81f, 0.72f), point(0.8f, 0.88f), point(0.63f, 0.83f)))
+            }
+            "album" -> {
+                drawRoundRect(color, point(0.18f, 0.18f), androidx.compose.ui.geometry.Size(unit * 0.64f, unit * 0.64f), androidx.compose.ui.geometry.CornerRadius(unit * 0.07f), style = line)
+                drawCircle(color, unit * 0.11f, point(0.5f, 0.5f), style = line)
+            }
+            "artist" -> {
+                drawCircle(color, unit * 0.16f, point(0.5f, 0.32f), style = line)
+                drawArc(color, 200f, 140f, false, point(0.18f, 0.4f), androidx.compose.ui.geometry.Size(unit * 0.64f, unit * 0.5f), style = line)
+            }
+            "folder" -> {
+                strokePath(listOf(point(0.13f, 0.32f), point(0.13f, 0.23f), point(0.43f, 0.23f), point(0.52f, 0.34f), point(0.87f, 0.34f), point(0.8f, 0.77f), point(0.18f, 0.77f), point(0.13f, 0.32f)))
+            }
+            "music" -> {
+                drawLine(color, point(0.62f, 0.18f), point(0.62f, 0.7f), strokeWidth, cap = line.cap)
+                drawLine(color, point(0.62f, 0.18f), point(0.82f, 0.14f), strokeWidth, cap = line.cap)
+                drawLine(color, point(0.62f, 0.36f), point(0.82f, 0.32f), strokeWidth, cap = line.cap)
+                drawOval(color, point(0.2f, 0.62f), androidx.compose.ui.geometry.Size(unit * 0.34f, unit * 0.2f), style = line)
+                drawOval(color, point(0.55f, 0.68f), androidx.compose.ui.geometry.Size(unit * 0.34f, unit * 0.2f), style = line)
+            }
+            "chevron-down" -> strokePath(listOf(point(0.23f, 0.38f), point(0.5f, 0.65f), point(0.77f, 0.38f)))
+            "chevron-right" -> strokePath(listOf(point(0.38f, 0.2f), point(0.65f, 0.5f), point(0.38f, 0.8f)))
+            else -> drawCircle(color, unit * 0.25f, point(0.5f, 0.5f), style = line)
+        }
+    }
+}
+
+@Composable
 private fun LibraryIconButton(
     symbol: String,
     onClick: () -> Unit
@@ -908,13 +1026,9 @@ private fun LibraryIconButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        BasicText(
-            symbol,
-            style = TextStyle(color = mainText, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-        )
+        RyplayIcon(name = symbol, color = mainText, size = 19.dp)
     }
 }
-
 @Composable
 private fun LibraryDrawerItem(
     symbol: String,
@@ -931,9 +1045,10 @@ private fun LibraryDrawerItem(
             .padding(horizontal = 13.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BasicText(
-            symbol,
-            style = TextStyle(color = if (selected) accentColor else mutedText, fontSize = 18.sp)
+        RyplayIcon(
+            name = symbol,
+            color = if (selected) accentColor else mutedText,
+            size = 19.dp
         )
         Spacer(Modifier.width(15.dp))
         BasicText(
@@ -946,7 +1061,6 @@ private fun LibraryDrawerItem(
         )
     }
 }
-
 @Composable
 private fun SectionChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
@@ -1016,7 +1130,7 @@ private fun TrackRow(
                 .clickable(onClick = onMore),
             contentAlignment = Alignment.Center
         ) {
-            BasicText("⋮", style = TextStyle(color = mutedText, fontSize = 19.sp))
+            RyplayIcon(name = "more", color = mutedText, size = 18.dp)
         }
     }
 }
@@ -1047,7 +1161,7 @@ private fun CollectionRow(
             Spacer(Modifier.height(4.dp))
             BasicText(subtitle, style = TextStyle(color = mutedText, fontSize = 11.sp))
         }
-        BasicText("›", style = TextStyle(color = mutedText, fontSize = 24.sp))
+        RyplayIcon(name = "chevron-right", color = mutedText, size = 18.dp)
     }
 }
 
@@ -1117,9 +1231,10 @@ private fun MiniPlayer(
                     .clickable(onClick = onToggle),
                 contentAlignment = Alignment.Center
             ) {
-                BasicText(
-                    if (isPlaying) "Ⅱ" else "▶",
-                    style = TextStyle(color = mainText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                RyplayIcon(
+                    name = if (isPlaying) "pause" else "play",
+                    color = mainText,
+                    size = 21.dp
                 )
             }
         }
@@ -1156,7 +1271,7 @@ private fun EmptyLibraryState(
             .padding(top = 54.dp, start = 18.dp, end = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BasicText("♫", style = TextStyle(color = accentColor, fontSize = 38.sp))
+        RyplayIcon(name = "music", color = accentColor, size = 38.dp)
         Spacer(Modifier.height(16.dp))
         BasicText(title, style = TextStyle(color = mainText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
         Spacer(Modifier.height(8.dp))
@@ -1236,14 +1351,7 @@ private fun NowPlayingScreen(
                         .clickable(onClick = onBack),
                     contentAlignment = Alignment.Center
                 ) {
-                    BasicText(
-                        "⌄",
-                        style = TextStyle(
-                            color = Color(0xFF24252A),
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Light
-                        )
-                    )
+                    RyplayIcon(name = "chevron-down", color = Color(0xFF24252A), size = 20.dp)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1352,14 +1460,14 @@ private fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TransportButton("|◀", size = 48.dp, onClick = onPrevious)
+                TransportButton("previous", size = 48.dp, onClick = onPrevious)
                 TransportButton(
-                    if (isPlaying) "Ⅱ" else "▶",
+                    if (isPlaying) "pause" else "play",
                     size = 62.dp,
                     prominent = true,
                     onClick = onToggle
                 )
-                TransportButton("▶|", size = 48.dp, onClick = onNext)
+                TransportButton("next", size = 48.dp, onClick = onNext)
             }
 
             Spacer(Modifier.height(15.dp))
@@ -1372,29 +1480,29 @@ private fun NowPlayingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PlayerActionButton(
-                    symbol = "⤨",
+                    symbol = "shuffle",
                     active = shuffleEnabled,
                     description = "Shuffle",
                     onClick = onToggleShuffle
                 )
                 PlayerActionButton(
-                    symbol = "◷",
+                    symbol = "timer",
                     active = sleepTimerActive,
                     description = "Sleep timer",
                     onClick = { sleepTimerSheetOpen = true }
                 )
                 PlayerActionButton(
                     symbol = when (repeatMode) {
-                        Player.REPEAT_MODE_ONE -> "↻¹"
-                        Player.REPEAT_MODE_ALL -> "↻"
-                        else -> "↻"
+                        Player.REPEAT_MODE_ONE -> "repeat-one"
+                        Player.REPEAT_MODE_ALL -> "repeat"
+                        else -> "repeat"
                     },
                     active = repeatMode != Player.REPEAT_MODE_OFF,
                     description = "Repeat",
                     onClick = onCycleRepeat
                 )
                 PlayerActionButton(
-                    symbol = "☷",
+                    symbol = "queue",
                     active = queueSheetOpen,
                     description = "Queue",
                     onClick = { queueSheetOpen = true }
@@ -1552,17 +1660,13 @@ private fun PlayerActionButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        BasicText(
-            symbol,
-            style = TextStyle(
-                color = if (active) Color(0xFF202127) else Color(0xFF85858A),
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Medium
-            )
+        RyplayIcon(
+            name = symbol,
+            color = if (active) Color(0xFF202127) else Color(0xFF85858A),
+            size = 21.dp
         )
     }
 }
-
 @Composable
 private fun rememberArtworkTint(uri: Uri?): Color {
     val context = LocalContext.current
@@ -1621,17 +1725,13 @@ private fun TransportButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        BasicText(
-            symbol,
-            style = TextStyle(
-                color = Color(0xFF202127),
-                fontSize = if (prominent) 25.sp else 18.sp,
-                fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Medium
-            )
+        RyplayIcon(
+            name = symbol,
+            color = Color(0xFF202127),
+            size = if (prominent) 25.dp else 19.dp
         )
     }
 }
-
 @Composable
 private fun AlbumArt(uri: Uri?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
