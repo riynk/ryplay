@@ -1,0 +1,116 @@
+name: UI visual review
+
+on:
+  pull_request:
+    branches: [ "riynk" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android platform
+        run: sdkmanager --channel=3 "platforms;android-37.1" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.0"
+
+      - name: Build app for visual review
+        run: gradle assembleDebug
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Capture Library and Now Playing screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            mkdir -p artifacts
+
+            # Produce a clearly labelled local-only test track with embedded cover art.
+            ffmpeg -hide_banner -loglevel error \
+              -f lavfi -i "sine=frequency=440:duration=45" \
+              -f lavfi -i "color=c=0x344970:s=600x600:d=1" \
+              -map 0:a:0 -map 1:v:0 \
+              -c:a libmp3lame -b:a 128k -c:v mjpeg \
+              -id3v2_version 3 \
+              -metadata title="RYPLAY Visual QA Track" \
+              -metadata artist="Reference Artist" \
+              -metadata album="RYPLAY UI Reference" \
+              -metadata:s:v title="Album cover" \
+              -metadata:s:v comment="Cover (front)" \
+              -disposition:v attached_pic -t 45 \
+              /tmp/ryplay-visual-qa.mp3
+
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm grant app.riynk.ryplay android.permission.READ_MEDIA_AUDIO
+            adb shell mkdir -p /sdcard/Music
+            adb push /tmp/ryplay-visual-qa.mp3 /sdcard/Music/ryplay-visual-qa.mp3
+            adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+              -d file:///sdcard/Music/ryplay-visual-qa.mp3
+            sleep 8
+
+            adb shell am start -n app.riynk.ryplay/.MainActivity
+            sleep 8
+            adb shell screencap -p /sdcard/ryplay-library.png
+            adb pull /sdcard/ryplay-library.png artifacts/library.png
+
+            # Find the lowest visible instance of the track title; that is the
+            # persistent Mini Player, rather than the row in the library list.
+            adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/window.xml artifacts/window.xml || true
+            python3 - <<'PY'
+            import re
+            from pathlib import Path
+            xml = Path("artifacts/window.xml").read_text(errors="ignore") if Path("artifacts/window.xml").exists() else ""
+            candidates = []
+            for match in re.finditer(r'<node[^>]*text="RYPLAY Visual QA Track"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+                x1, y1, x2, y2 = map(int, match.groups())
+                candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
+            if not candidates:
+                raise SystemExit("Could not locate the test track in the UI hierarchy; Mini Player capture was not possible.")
+            x, y = max(candidates, key=lambda p: p[1])
+            Path("artifacts/mini-player-tap.txt").write_text(f"tap={x},{y}\n")
+            print(f"Opening Mini Player at {x},{y}")
+            PY
+            read X Y < <(sed 's/tap=//; s/,/ /' artifacts/mini-player-tap.txt)
+            adb shell input tap "$X" "$Y"
+            sleep 5
+            adb shell screencap -p /sdcard/ryplay-now-playing.png
+            adb pull /sdcard/ryplay-now-playing.png artifacts/now-playing.png
+
+            adb shell wm size > artifacts/device-size.txt
+            adb shell wm density >> artifacts/device-size.txt
+
+      - name: Upload visual review screenshots (not an APK)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryplay-ui-visual-review
+          path: artifacts/
+          if-no-files-found: error
