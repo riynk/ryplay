@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -83,8 +84,6 @@ import app.riynk.ryplay.playback.MusicPlaybackService
 import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.bar.FloatingBottomBar
-import com.moriafly.salt.ui.bar.FloatingBottomBarItem
 import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.glass
 import com.moriafly.salt.ui.material.glassSource
@@ -129,6 +128,7 @@ private fun RYPLAYApp() {
     }
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
     var permissionDenied by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf("Songs") }
     var searchQuery by remember { mutableStateOf("") }
@@ -145,12 +145,20 @@ private fun RYPLAYApp() {
         if (!hasPermission) permissionLauncher.launch(audioPermission)
     }
 
-    LaunchedEffect(hasPermission) {
-        if (hasPermission) {
+    fun refreshLibrary() {
+        if (!hasPermission) return
+        coroutineScope.launch {
             isLoading = true
-            tracks = MediaStoreMusicRepository.load(context)
-            isLoading = false
+            try {
+                tracks = MediaStoreMusicRepository.load(context)
+            } finally {
+                isLoading = false
+            }
         }
+    }
+
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) refreshLibrary()
     }
 
     val sessionToken = remember(context) {
@@ -331,8 +339,8 @@ private fun RYPLAYApp() {
                     onRequestPermission = { permissionLauncher.launch(audioPermission) },
                     onSectionChange = { selectedSection = it },
                     onSearchChange = { searchQuery = it },
-                    onPlayTrack = { selected -> playTracks(visibleTracks, visibleTracks.indexOf(selected)) },
-                    onPlayQueue = { playTracks(tracks, 0) },
+                    onPlayTracks = { queue, startIndex -> playTracks(queue, startIndex) },
+                    onRescan = ::refreshLibrary,
                     onOpenNowPlaying = { nowPlayingOpen = true },
                     onTogglePlayback = ::togglePlayback
                 )
@@ -359,100 +367,138 @@ private fun LibraryScreen(
     onRequestPermission: () -> Unit,
     onSectionChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
-    onPlayTrack: (Track) -> Unit,
-    onPlayQueue: () -> Unit,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onRescan: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     onTogglePlayback: () -> Unit
 ) {
+    var drawerOpen by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf("Title") }
+    val sortModes = listOf("Title", "Artist", "Album", "Duration")
+    val sortedTracks = remember(visibleTracks, sortMode) {
+        when (sortMode) {
+            "Artist" -> visibleTracks.sortedBy { it.artist.lowercase() }
+            "Album" -> visibleTracks.sortedBy { it.album.lowercase() }
+            "Duration" -> visibleTracks.sortedBy { it.durationMs }
+            else -> visibleTracks.sortedBy { it.title.lowercase() }
+        }
+    }
+    val albums = remember(visibleTracks) {
+        visibleTracks.groupBy { it.album to it.artist }.toList()
+    }
+    val artists = remember(visibleTracks) {
+        visibleTracks.groupBy { it.artist }.toList()
+    }
+    val folders = remember(visibleTracks) {
+        visibleTracks.groupBy { it.folder }.toList()
+    }
+    val sectionTitle = when (selectedSection) {
+        "Albums" -> "Albums"
+        "Artists" -> "Artists"
+        "Folders" -> "Folders"
+        else -> "Songs"
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .glassSource(glassSource)
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .padding(start = 18.dp, top = 15.dp, end = 18.dp, bottom = 96.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                LibraryIconButton(symbol = "☰", onClick = { drawerOpen = true })
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     BasicText(
                         "RYPLAY",
                         style = TextStyle(
                             color = accentColor,
-                            fontSize = 12.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 3.sp
+                            letterSpacing = 2.2.sp
                         )
                     )
-                    Spacer(Modifier.height(7.dp))
+                    Spacer(Modifier.height(2.dp))
                     BasicText(
-                        when (selectedSection) {
-                            "Albums" -> "Albums"
-                            "Artists" -> "Artists"
-                            "Folders" -> "Folders"
-                            else -> "Your music"
-                        },
+                        sectionTitle,
                         style = TextStyle(
                             color = mainText,
-                            fontSize = 30.sp,
+                            fontSize = 25.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable(onClick = onPlayQueue),
-                    contentAlignment = Alignment.Center
-                ) {
-                    BasicText("▶", style = TextStyle(color = mainText, fontSize = 17.sp))
-                }
+                LibraryIconButton(symbol = "⟳", onClick = onRescan)
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("Songs", "Albums", "Artists", "Folders").forEach { section ->
-                    SectionChip(
-                        label = section,
-                        selected = selectedSection == section,
-                        onClick = { onSectionChange(section) }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .padding(horizontal = 15.dp, vertical = 13.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(Color.White.copy(alpha = 0.065f))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (searchQuery.isBlank()) {
-                    BasicText(
-                        "Search songs, albums, artists",
-                        style = TextStyle(color = mutedText, fontSize = 14.sp)
+                BasicText("⌕", style = TextStyle(color = mutedText, fontSize = 21.sp))
+                Spacer(Modifier.width(9.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isBlank()) {
+                        BasicText(
+                            "Search songs, albums, artists",
+                            style = TextStyle(color = mutedText, fontSize = 13.sp)
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        singleLine = true,
+                        textStyle = TextStyle(color = mainText, fontSize = 13.sp),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    singleLine = true,
-                    textStyle = TextStyle(color = mainText, fontSize = 14.sp),
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(13.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicText(
+                    when (selectedSection) {
+                        "Albums" -> "\${albums.size} albums"
+                        "Artists" -> "\${artists.size} artists"
+                        "Folders" -> "\${folders.size} folders"
+                        else -> "\${sortedTracks.size} songs"
+                    },
+                    style = TextStyle(color = mutedText, fontSize = 11.sp)
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            val next = (sortModes.indexOf(sortMode) + 1) % sortModes.size
+                            sortMode = sortModes[next]
+                        }
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    BasicText(
+                        "↕  $sortMode",
+                        style = TextStyle(color = mutedText, fontSize = 11.sp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(5.dp))
 
             when {
                 !hasPermission -> {
@@ -469,88 +515,69 @@ private fun LibraryScreen(
                 )
                 tracks.isEmpty() -> EmptyLibraryState(
                     title = "No music found",
-                    message = "Add audio files to your device, then reopen the library."
+                    message = "Add audio files to your device, then scan your library again.",
+                    action = "Scan music",
+                    onAction = onRescan
                 )
                 selectedSection == "Songs" -> {
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 150.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                BasicText(
-                                    "${visibleTracks.size} tracks",
-                                    style = TextStyle(color = mutedText, fontSize = 12.sp)
-                                )
-                                BasicText(
-                                    "TITLE  ↑",
-                                    style = TextStyle(color = mutedText, fontSize = 10.sp, letterSpacing = 1.sp)
-                                )
-                            }
-                        }
-                        itemsIndexed(visibleTracks, key = { _, track -> track.id }) { _, track ->
+                        itemsIndexed(sortedTracks, key = { _, track -> track.id }) { index, track ->
                             TrackRow(
                                 track = track,
                                 active = currentTrack?.id == track.id,
-                                onClick = { onPlayTrack(track) }
+                                onClick = { onPlayTracks(sortedTracks, index) }
                             )
                         }
                     }
                 }
                 selectedSection == "Albums" -> {
-                    val albums = visibleTracks.groupBy { it.album to it.artist }.entries.toList()
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 150.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        items(albums, key = { it.key.first + it.key.second }) { album ->
+                        items(albums, key = { it.first.first + it.first.second }) { album ->
                             CollectionRow(
-                                title = album.key.first,
-                                subtitle = "${album.key.second} • ${album.value.size} tracks",
-                                artwork = album.value.firstOrNull()?.artworkUri,
-                                onClick = { onPlayTrack(album.value.first()) }
+                                title = album.first.first,
+                                subtitle = "\${album.first.second}  •  \${album.second.size} tracks",
+                                artwork = album.second.firstOrNull()?.artworkUri,
+                                onClick = { onPlayTracks(album.second, 0) }
                             )
                         }
                     }
                 }
                 selectedSection == "Artists" -> {
-                    val artists = visibleTracks.groupBy { it.artist }.entries.toList()
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 150.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        items(artists, key = { it.key }) { artist ->
+                        items(artists, key = { it.first }) { artist ->
                             CollectionRow(
-                                title = artist.key,
-                                subtitle = "${artist.value.size} tracks",
-                                artwork = artist.value.firstOrNull()?.artworkUri,
-                                onClick = { onPlayTrack(artist.value.first()) }
+                                title = artist.first,
+                                subtitle = "\${artist.second.size} tracks",
+                                artwork = artist.second.firstOrNull()?.artworkUri,
+                                onClick = { onPlayTracks(artist.second, 0) }
                             )
                         }
                     }
                 }
                 else -> {
-                    val folders = visibleTracks.groupBy { it.folder }.entries.toList()
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 150.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        items(folders, key = { it.key }) { folder ->
+                        items(folders, key = { it.first }) { folder ->
                             CollectionRow(
-                                title = folder.key,
-                                subtitle = "${folder.value.size} tracks",
-                                artwork = null,
-                                onClick = { onPlayTrack(folder.value.first()) }
+                                title = folder.first.substringAfterLast('/').ifBlank { folder.first },
+                                subtitle = "\${folder.second.size} tracks",
+                                artwork = folder.second.firstOrNull()?.artworkUri,
+                                onClick = { onPlayTracks(folder.second, 0) }
                             )
                         }
                     }
@@ -558,14 +585,13 @@ private fun LibraryScreen(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (currentTrack != null) {
+        if (currentTrack != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 11.dp)
+            ) {
                 MiniPlayer(
                     glassSource = glassSource,
                     track = currentTrack,
@@ -576,38 +602,135 @@ private fun LibraryScreen(
                     onToggle = onTogglePlayback
                 )
             }
+        }
 
-            FloatingBottomBar(
-                glassSource = glassSource,
-                modifier = Modifier.fillMaxWidth(),
-                glassEffect = GlassEffect.Blur
+        if (drawerOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .clickable { drawerOpen = false }
+            )
+            Column(
+                modifier = Modifier
+                    .width(292.dp)
+                    .fillMaxHeight()
+                    .background(Color(0xFF11151D))
+                    .padding(horizontal = 18.dp, vertical = 24.dp)
             ) {
-                FloatingBottomBarItem(
-                    selected = selectedSection == "Songs",
-                    onClick = { onSectionChange("Songs") },
-                    icon = { BasicText("♫", style = TextStyle(fontSize = 20.sp, color = mainText)) },
-                    label = { BasicText("Library", style = TextStyle(fontSize = 10.sp, color = mainText)) }
+                BasicText(
+                    "RYPLAY",
+                    style = TextStyle(
+                        color = mainText,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
                 )
-                FloatingBottomBarItem(
-                    selected = selectedSection == "Albums",
-                    onClick = { onSectionChange("Albums") },
-                    icon = { BasicText("▦", style = TextStyle(fontSize = 19.sp, color = mainText)) },
-                    label = { BasicText("Albums", style = TextStyle(fontSize = 10.sp, color = mainText)) }
+                Spacer(Modifier.height(5.dp))
+                BasicText(
+                    "Your local music",
+                    style = TextStyle(color = mutedText, fontSize = 12.sp)
                 )
-                FloatingBottomBarItem(
-                    selected = selectedSection == "Artists",
-                    onClick = { onSectionChange("Artists") },
-                    icon = { BasicText("♙", style = TextStyle(fontSize = 19.sp, color = mainText)) },
-                    label = { BasicText("Artists", style = TextStyle(fontSize = 10.sp, color = mainText)) }
-                )
-                FloatingBottomBarItem(
-                    selected = selectedSection == "Folders",
-                    onClick = { onSectionChange("Folders") },
-                    icon = { BasicText("▤", style = TextStyle(fontSize = 19.sp, color = mainText)) },
-                    label = { BasicText("Folders", style = TextStyle(fontSize = 10.sp, color = mainText)) }
+                Spacer(Modifier.height(26.dp))
+
+                LibraryDrawerItem("♫", "Songs", selectedSection == "Songs") {
+                    onSectionChange("Songs")
+                    drawerOpen = false
+                }
+                LibraryDrawerItem("▦", "Albums", selectedSection == "Albums") {
+                    onSectionChange("Albums")
+                    drawerOpen = false
+                }
+                LibraryDrawerItem("♙", "Artists", selectedSection == "Artists") {
+                    onSectionChange("Artists")
+                    drawerOpen = false
+                }
+                LibraryDrawerItem("▤", "Folders", selectedSection == "Folders") {
+                    onSectionChange("Folders")
+                    drawerOpen = false
+                }
+
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .clickable {
+                            drawerOpen = false
+                            onRescan()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BasicText("⟳", style = TextStyle(color = accentColor, fontSize = 17.sp))
+                        Spacer(Modifier.width(12.dp))
+                        BasicText(
+                            "Scan music",
+                            style = TextStyle(color = mainText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                BasicText(
+                    "RYPLAY • Offline music",
+                    style = TextStyle(color = mutedText.copy(alpha = 0.7f), fontSize = 10.sp)
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryIconButton(
+    symbol: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        BasicText(
+            symbol,
+            style = TextStyle(color = mainText, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        )
+    }
+}
+
+@Composable
+private fun LibraryDrawerItem(
+    symbol: String,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .background(if (selected) Color(0xFF283247) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicText(
+            symbol,
+            style = TextStyle(color = if (selected) accentColor else mutedText, fontSize = 18.sp)
+        )
+        Spacer(Modifier.width(15.dp))
+        BasicText(
+            label,
+            style = TextStyle(
+                color = if (selected) mainText else Color(0xFFD1D5DF),
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            )
+        )
     }
 }
 
@@ -718,13 +841,13 @@ private fun MiniPlayer(
         (positionMs.toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    Box(modifier = Modifier.fillMaxWidth().height(76.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().height(66.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .glass(
                     source = glassSource,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(19.dp),
                     effect = GlassEffect.Blur
                 )
                 .clickable(onClick = onOpen)
@@ -741,10 +864,10 @@ private fun MiniPlayer(
                         change.consume()
                     }
                 }
-                .padding(horizontal = 11.dp, vertical = 9.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AlbumArt(track.artworkUri, Modifier.size(54.dp))
+            AlbumArt(track.artworkUri, Modifier.size(48.dp))
             Spacer(Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
                 BasicText(
@@ -763,7 +886,7 @@ private fun MiniPlayer(
             }
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onToggle),
                 contentAlignment = Alignment.Center
