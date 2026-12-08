@@ -16,10 +16,6 @@ jobs:
   capture:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      # The hosted runner has no KVM device. Android Emulator requires this
-      # explicit opt-in before it will launch with software CPU emulation.
-      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -46,6 +42,20 @@ jobs:
       - name: Build app for visual review
         run: gradle assembleDebug
 
+      # GitHub-hosted Linux runners expose /dev/kvm, but its default group
+      # permissions may prevent the runner user from opening it. Grant access
+      # before launching the x86_64 emulator so it uses KVM instead of TCG.
+      - name: Enable KVM acceleration
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::The runner does not expose /dev/kvm; hardware-accelerated Android emulation is unavailable."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+
       - name: Capture Library and Now Playing screens
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -56,9 +66,9 @@ jobs:
           cores: 2
           ram-size: 2048M
           heap-size: 512M
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 300
           disable-animations: true
-          disable-linux-hw-accel: true
+          disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             set -euo pipefail
