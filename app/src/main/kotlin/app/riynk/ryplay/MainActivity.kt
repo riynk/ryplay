@@ -1157,10 +1157,17 @@ private fun NowPlayingScreen(
     onCycleRepeat: () -> Unit
 ) {
     val artworkTint = rememberArtworkTint(track.artworkUri)
+    // Keep the album artwork's hue visible in the player wallpaper. A light
+    // blend preserves contrast while avoiding the previous near-white wash.
     val playerBackground = Color(
-        red = 0.88f + artworkTint.red * 0.11f,
-        green = 0.87f + artworkTint.green * 0.11f,
-        blue = 0.85f + artworkTint.blue * 0.13f
+        red = (0.45f + artworkTint.red * 0.48f).coerceIn(0f, 1f),
+        green = (0.45f + artworkTint.green * 0.48f).coerceIn(0f, 1f),
+        blue = (0.45f + artworkTint.blue * 0.48f).coerceIn(0f, 1f)
+    )
+    val playerBackgroundLower = Color(
+        red = (playerBackground.red * 0.93f).coerceIn(0f, 1f),
+        green = (playerBackground.green * 0.93f).coerceIn(0f, 1f),
+        blue = (playerBackground.blue * 0.93f).coerceIn(0f, 1f)
     )
 
     Box(
@@ -1168,15 +1175,7 @@ private fun NowPlayingScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        playerBackground,
-                        Color(0xFFF4F1EB),
-                        Color(
-                            red = (playerBackground.red * 0.96f).coerceIn(0f, 1f),
-                            green = (playerBackground.green * 0.96f).coerceIn(0f, 1f),
-                            blue = (playerBackground.blue * 0.96f).coerceIn(0f, 1f)
-                        )
-                    )
+                    listOf(playerBackground, playerBackgroundLower)
                 )
             )
     ) {
