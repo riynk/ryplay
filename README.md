@@ -33,6 +33,10 @@ Open this repository in Android Studio and sync the Gradle project. The GitHub A
 
 This is the first implementation pass. The repository has not yet been built or tested on a physical Android device in this environment. The next validation step is a clean Gradle build, followed by installation and playback testing on an Android device.
 
+## Third-party licenses
+
+The Apache License 2.0 text for SaltUI and AndroidX Media3 dependencies is included at [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt). The repository's root GPL-3.0 license applies to RYPLAY-authored source; third-party components retain their own licenses.
+
 ## References and notices
 
 See [docs/REFERENCE_AND_LICENSES.md](docs/REFERENCE_AND_LICENSES.md) for the Salt Player reference boundary, third-party licenses, and attribution.

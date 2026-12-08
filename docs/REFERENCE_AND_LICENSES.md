@@ -26,6 +26,8 @@ SaltUI is a separate open-source Compose UI component library that the Salt Play
 
 ## Third-party components
 
+A full copy of the Apache License, Version 2.0, is included in `licenses/Apache-2.0.txt` for redistributed dependencies covered by that license.
+
 ### SaltUI
 
 - Component: io.github.moriafly:salt-ui:3.1.0
