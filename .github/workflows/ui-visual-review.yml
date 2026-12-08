@@ -81,22 +81,47 @@ jobs:
             adb shell screencap -p /sdcard/ryplay-library.png
             adb pull /sdcard/ryplay-library.png artifacts/library.png
 
-            # Find the lowest visible instance of the track title; that is the
-            # persistent Mini Player, rather than the row in the library list.
+            # Select the sample track so the real Mini Player is visible.
             adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
-            adb pull /sdcard/window.xml artifacts/window.xml || true
+            adb pull /sdcard/window.xml artifacts/library-window.xml || true
             python3 - <<'PY'
             import re
             from pathlib import Path
-            xml = Path("artifacts/window.xml").read_text(errors="ignore") if Path("artifacts/window.xml").exists() else ""
+            xml = Path("artifacts/library-window.xml").read_text(errors="ignore") if Path("artifacts/library-window.xml").exists() else ""
             candidates = []
-            for match in re.finditer(r'<node[^>]*text="RYPLAY Visual QA Track"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+            for match in re.finditer(r'<node[^>]*text="RYPLAY Visual QA Track"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"', xml):
                 x1, y1, x2, y2 = map(int, match.groups())
                 candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
             if not candidates:
-                raise SystemExit("Could not locate the test track in the UI hierarchy; Mini Player capture was not possible.")
+                raise SystemExit("Could not locate the test track in the Library list.")
+            x, y = min(candidates, key=lambda p: p[1])
+            Path("artifacts/library-tap.txt").write_text(f"tap={x},{y}\\n")
+            print(f"Starting test track at {x},{y}")
+            PY
+            read X Y < <(sed 's/tap=//; s/,/ /' artifacts/library-tap.txt)
+            adb shell input tap "$X" "$Y"
+            sleep 3
+
+            # This capture includes the active, persistent Mini Player.
+            adb shell screencap -p /sdcard/ryplay-library-mini-player.png
+            adb pull /sdcard/ryplay-library-mini-player.png artifacts/library-mini-player.png
+
+            # Now locate the lowest visible instance of the title, which is the
+            # Mini Player rather than the row in the scrolling Library list.
+            adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/window.xml artifacts/mini-player-window.xml || true
+            python3 - <<'PY'
+            import re
+            from pathlib import Path
+            xml = Path("artifacts/mini-player-window.xml").read_text(errors="ignore") if Path("artifacts/mini-player-window.xml").exists() else ""
+            candidates = []
+            for match in re.finditer(r'<node[^>]*text="RYPLAY Visual QA Track"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"', xml):
+                x1, y1, x2, y2 = map(int, match.groups())
+                candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
+            if not candidates:
+                raise SystemExit("Could not locate the active Mini Player title in the UI hierarchy.")
             x, y = max(candidates, key=lambda p: p[1])
-            Path("artifacts/mini-player-tap.txt").write_text(f"tap={x},{y}\n")
+            Path("artifacts/mini-player-tap.txt").write_text(f"tap={x},{y}\\n")
             print(f"Opening Mini Player at {x},{y}")
             PY
             read X Y < <(sed 's/tap=//; s/,/ /' artifacts/mini-player-tap.txt)
