@@ -77,22 +77,7 @@ jobs:
 
             # Create a tiny local PCM WAV track with Python's standard library.
             # It is test-only and is never distributed.
-            python3 - <<'PY'
-            import math
-            import struct
-            import wave
-            sample_rate = 22050
-            duration_seconds = 35
-            with wave.open("/tmp/RYPLAY Visual QA Track.wav", "wb") as audio:
-                audio.setnchannels(1)
-                audio.setsampwidth(2)
-                audio.setframerate(sample_rate)
-                frames = bytearray()
-                for index in range(sample_rate * duration_seconds):
-                    sample = int(5000 * math.sin(2 * math.pi * 440 * index / sample_rate))
-                    frames.extend(struct.pack("<h", sample))
-                audio.writeframes(frames)
-            PY
+            python3 -c 'import array, math, wave; rate=22050; samples=array.array("h", (int(5000*math.sin(2*math.pi*440*i/rate)) for i in range(rate*35))); audio=wave.open("/tmp/RYPLAY Visual QA Track.wav", "wb"); audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(rate); audio.writeframes(samples.tobytes()); audio.close()'
 
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm grant app.riynk.ryplay android.permission.READ_MEDIA_AUDIO
@@ -110,23 +95,7 @@ jobs:
             # Select the sample track so the real Mini Player is visible.
             adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
             adb pull /sdcard/window.xml artifacts/library-window.xml || true
-            python3 - <<'PY'
-            import xml.etree.ElementTree as ET
-            from pathlib import Path
-            root = ET.parse("artifacts/library-window.xml").getroot()
-            candidates = []
-            for node in root.iter("node"):
-                if "RYPLAY Visual QA Track" in node.attrib.get("text", "") or "RYPLAY Visual QA Track" in node.attrib.get("content-desc", ""):
-                    match = __import__("re").fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
-                    if match:
-                        x1, y1, x2, y2 = map(int, match.groups())
-                        candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
-            if not candidates:
-                raise SystemExit("Could not locate the test track in the Library list.")
-            x, y = min(candidates, key=lambda p: p[1])
-            Path("artifacts/library-tap.txt").write_text(f"tap={x},{y}\n")
-            print(f"Starting test track at {x},{y}")
-            PY
+            python3 -c 'import re, xml.etree.ElementTree as ET; from pathlib import Path; root=ET.parse("artifacts/library-window.xml").getroot(); nodes=[m.groups() for n in root.iter("node") if ("RYPLAY Visual QA Track" in n.attrib.get("text", "") or "RYPLAY Visual QA Track" in n.attrib.get("content-desc", "")) for m in [re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.attrib.get("bounds", ""))] if m]; candidates=[((int(x1)+int(x2))//2, (int(y1)+int(y2))//2) for x1,y1,x2,y2 in nodes]; candidates or (_ for _ in ()).throw(SystemExit("Could not locate the test track in the Library list.")); x,y=min(candidates, key=lambda p:p[1]); Path("artifacts/library-tap.txt").write_text("tap=%s,%s\n" % (x,y)); print("Starting test track at %s,%s" % (x,y))'
             X=$(sed -n 's/^tap=\([0-9][0-9]*\),\([0-9][0-9]*\)$/\1/p' artifacts/library-tap.txt)
             Y=$(sed -n 's/^tap=\([0-9][0-9]*\),\([0-9][0-9]*\)$/\2/p' artifacts/library-tap.txt)
             test -n "$X" && test -n "$Y"
@@ -141,23 +110,7 @@ jobs:
             # Mini Player rather than the row in the scrolling Library list.
             adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
             adb pull /sdcard/window.xml artifacts/mini-player-window.xml || true
-            python3 - <<'PY'
-            import xml.etree.ElementTree as ET
-            from pathlib import Path
-            root = ET.parse("artifacts/mini-player-window.xml").getroot()
-            candidates = []
-            for node in root.iter("node"):
-                if "RYPLAY Visual QA Track" in node.attrib.get("text", "") or "RYPLAY Visual QA Track" in node.attrib.get("content-desc", ""):
-                    match = __import__("re").fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
-                    if match:
-                        x1, y1, x2, y2 = map(int, match.groups())
-                        candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
-            if not candidates:
-                raise SystemExit("Could not locate the active Mini Player title in the UI hierarchy.")
-            x, y = max(candidates, key=lambda p: p[1])
-            Path("artifacts/mini-player-tap.txt").write_text(f"tap={x},{y}\n")
-            print(f"Opening Mini Player at {x},{y}")
-            PY
+            python3 -c 'import re, xml.etree.ElementTree as ET; from pathlib import Path; root=ET.parse("artifacts/mini-player-window.xml").getroot(); nodes=[m.groups() for n in root.iter("node") if ("RYPLAY Visual QA Track" in n.attrib.get("text", "") or "RYPLAY Visual QA Track" in n.attrib.get("content-desc", "")) for m in [re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.attrib.get("bounds", ""))] if m]; candidates=[((int(x1)+int(x2))//2, (int(y1)+int(y2))//2) for x1,y1,x2,y2 in nodes]; candidates or (_ for _ in ()).throw(SystemExit("Could not locate the active Mini Player title in the UI hierarchy.")); x,y=max(candidates, key=lambda p:p[1]); Path("artifacts/mini-player-tap.txt").write_text("tap=%s,%s\n" % (x,y)); print("Opening Mini Player at %s,%s" % (x,y))'
             X=$(sed -n 's/^tap=\([0-9][0-9]*\),\([0-9][0-9]*\)$/\1/p' artifacts/mini-player-tap.txt)
             Y=$(sed -n 's/^tap=\([0-9][0-9]*\),\([0-9][0-9]*\)$/\2/p' artifacts/mini-player-tap.txt)
             test -n "$X" && test -n "$Y"
