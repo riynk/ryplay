@@ -79,6 +79,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.riynk.ryplay.data.MediaStoreMusicRepository
+import app.riynk.ryplay.data.MusicPlaylist
+import app.riynk.ryplay.data.PlaylistRepository
 import app.riynk.ryplay.data.Track
 import app.riynk.ryplay.playback.MusicPlaybackService
 import com.moriafly.salt.ui.SaltConfigs
@@ -92,7 +94,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.Executor
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,6 +130,7 @@ private fun RYPLAYApp() {
     }
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var playlists by remember(context) { mutableStateOf(PlaylistRepository.load(context)) }
     val coroutineScope = rememberCoroutineScope()
     var permissionDenied by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf("Songs") }
@@ -155,6 +158,11 @@ private fun RYPLAYApp() {
                 isLoading = false
             }
         }
+    }
+
+    fun savePlaylists(updated: List<MusicPlaylist>) {
+        playlists = updated
+        PlaylistRepository.save(context, updated)
     }
 
     LaunchedEffect(hasPermission) {
@@ -339,8 +347,29 @@ private fun RYPLAYApp() {
                     onRequestPermission = { permissionLauncher.launch(audioPermission) },
                     onSectionChange = { selectedSection = it },
                     onSearchChange = { searchQuery = it },
+                    playlists = playlists,
                     onPlayTracks = { queue, startIndex -> playTracks(queue, startIndex) },
                     onRescan = ::refreshLibrary,
+                    onCreatePlaylist = { rawName ->
+                        val name = rawName.trim()
+                        if (name.isNotEmpty() && playlists.none { it.name.equals(name, ignoreCase = true) }) {
+                            savePlaylists(playlists + MusicPlaylist(UUID.randomUUID().toString(), name, emptyList()))
+                            selectedSection = "Playlists"
+                        }
+                    },
+                    onAddTrackToPlaylist = { track, playlistId ->
+                        val updated = playlists.map { playlist ->
+                            if (playlist.id == playlistId && track.id !in playlist.trackIds) {
+                                playlist.copy(trackIds = playlist.trackIds + track.id)
+                            } else playlist
+                        }
+                        savePlaylists(updated)
+                    },
+                    onPlayPlaylist = { playlist ->
+                        val byId = tracks.associateBy { it.id }
+                        val queue = playlist.trackIds.mapNotNull { byId[it] }
+                        if (queue.isNotEmpty()) playTracks(queue, 0)
+                    },
                     onOpenNowPlaying = { nowPlayingOpen = true },
                     onTogglePlayback = ::togglePlayback
                 )
@@ -367,12 +396,20 @@ private fun LibraryScreen(
     onRequestPermission: () -> Unit,
     onSectionChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
+    playlists: List<MusicPlaylist>,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onRescan: () -> Unit,
+    onCreatePlaylist: (String) -> Unit,
+    onAddTrackToPlaylist: (Track, String) -> Unit,
+    onPlayPlaylist: (MusicPlaylist) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onTogglePlayback: () -> Unit
 ) {
     var drawerOpen by remember { mutableStateOf(false) }
+    var createPlaylistOpen by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
+    val trackById = remember(tracks) { tracks.associateBy { it.id } }
     var sortMode by remember { mutableStateOf("Title") }
     val sortModes = listOf("Title", "Artist", "Album", "Duration")
     val sortedTracks = remember(visibleTracks, sortMode) {
@@ -396,6 +433,7 @@ private fun LibraryScreen(
         "Albums" -> "Albums"
         "Artists" -> "Artists"
         "Folders" -> "Folders"
+        "Playlists" -> "Playlists"
         else -> "Songs"
     }
 
@@ -529,7 +567,8 @@ private fun LibraryScreen(
                             TrackRow(
                                 track = track,
                                 active = currentTrack?.id == track.id,
-                                onClick = { onPlayTracks(sortedTracks, index) }
+                                onClick = { onPlayTracks(sortedTracks, index) },
+                                onMore = { trackForPlaylist = track }
                             )
                         }
                     }
@@ -562,6 +601,40 @@ private fun LibraryScreen(
                                 subtitle = "${artist.second.size} tracks",
                                 artwork = artist.second.firstOrNull()?.artworkUri,
                                 onClick = { onPlayTracks(artist.second, 0) }
+                            )
+                        }
+                    }
+                }
+                selectedSection == "Playlists" -> {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .clickable { createPlaylistOpen = true }
+                                    .padding(horizontal = 9.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BasicText("+", style = TextStyle(color = accentColor, fontSize = 22.sp))
+                                Spacer(Modifier.width(12.dp))
+                                BasicText(
+                                    "Create playlist",
+                                    style = TextStyle(color = mainText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                )
+                            }
+                        }
+                        items(playlists, key = { it.id }) { playlist ->
+                            val artwork = playlist.trackIds.firstNotNullOfOrNull { trackById[it]?.artworkUri }
+                            CollectionRow(
+                                title = playlist.name,
+                                subtitle = "${playlist.trackIds.size} tracks",
+                                artwork = artwork,
+                                onClick = { onPlayPlaylist(playlist) }
                             )
                         }
                     }
@@ -600,6 +673,109 @@ private fun LibraryScreen(
                     durationMs = durationMs,
                     onOpen = onOpenNowPlaying,
                     onToggle = onTogglePlayback
+                )
+            }
+        }
+
+        if (createPlaylistOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .clickable { createPlaylistOpen = false }
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(0.86f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFF171C27))
+                    .padding(20.dp)
+            ) {
+                BasicText(
+                    "New playlist",
+                    style = TextStyle(color = mainText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(Modifier.height(14.dp))
+                BasicTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = mainText, fontSize = 14.sp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .padding(horizontal = 13.dp, vertical = 12.dp)
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionChip(
+                        label = "Cancel",
+                        selected = false,
+                        onClick = { createPlaylistOpen = false }
+                    )
+                    SectionChip(
+                        label = "Create",
+                        selected = true,
+                        onClick = {
+                            onCreatePlaylist(newPlaylistName)
+                            newPlaylistName = ""
+                            createPlaylistOpen = false
+                        }
+                    )
+                }
+            }
+        }
+
+        if (trackForPlaylist != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .clickable { trackForPlaylist = null }
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(0.86f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFF171C27))
+                    .padding(18.dp)
+            ) {
+                BasicText(
+                    "Add to playlist",
+                    style = TextStyle(color = mainText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(Modifier.height(13.dp))
+                if (playlists.isEmpty()) {
+                    BasicText(
+                        "Create a playlist first to save this song.",
+                        style = TextStyle(color = mutedText, fontSize = 13.sp)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SectionChip(
+                        label = "Create playlist",
+                        selected = true,
+                        onClick = {
+                            trackForPlaylist = null
+                            createPlaylistOpen = true
+                            onSectionChange("Playlists")
+                        }
+                    )
+                } else {
+                    playlists.forEach { playlist ->
+                        LibraryDrawerItem("♫", playlist.name, false) {
+                            trackForPlaylist?.let { onAddTrackToPlaylist(it, playlist.id) }
+                            trackForPlaylist = null
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SectionChip(
+                    label = "Cancel",
+                    selected = false,
+                    onClick = { trackForPlaylist = null }
                 )
             }
         }
@@ -648,6 +824,10 @@ private fun LibraryScreen(
                 }
                 LibraryDrawerItem("▤", "Folders", selectedSection == "Folders") {
                     onSectionChange("Folders")
+                    drawerOpen = false
+                }
+                LibraryDrawerItem("▰", "Playlists", selectedSection == "Playlists") {
+                    onSectionChange("Playlists")
                     drawerOpen = false
                 }
 
@@ -755,18 +935,23 @@ private fun SectionChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TrackRow(track: Track, active: Boolean, onClick: () -> Unit) {
+private fun TrackRow(
+    track: Track,
+    active: Boolean,
+    onClick: () -> Unit,
+    onMore: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (active) Color.White.copy(alpha = 0.075f) else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) Color.White.copy(alpha = 0.065f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AlbumArt(track.artworkUri, Modifier.size(50.dp))
-        Spacer(Modifier.width(12.dp))
+        AlbumArt(track.artworkUri, Modifier.size(46.dp))
+        Spacer(Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f)) {
             BasicText(
                 track.title,
@@ -774,26 +959,34 @@ private fun TrackRow(track: Track, active: Boolean, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
                     color = if (active) accentColor else mainText,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             BasicText(
                 "${track.artist}  •  ${track.album}",
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = mutedText, fontSize = 11.sp)
+                style = TextStyle(color = mutedText, fontSize = 10.sp)
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         BasicText(
             formatTime(track.durationMs),
             style = TextStyle(color = mutedText, fontSize = 10.sp)
         )
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onMore),
+            contentAlignment = Alignment.Center
+        ) {
+            BasicText("⋮", style = TextStyle(color = mutedText, fontSize = 19.sp))
+        }
     }
 }
-
 @Composable
 private fun CollectionRow(
     title: String,
