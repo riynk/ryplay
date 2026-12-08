@@ -29,10 +29,26 @@ adb shell mkdir -p /sdcard/Music
 adb push "/tmp/RYPLAY Visual QA Track.wav" "/sdcard/Music/RYPLAY Visual QA Track.wav"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
   -d file:///sdcard/Music/RYPLAY%20Visual%20QA%20Track.wav
-sleep 8
+# MediaScanner broadcasts are asynchronous; wait until MediaStore exposes the row.
+FOUND=0
+for attempt in $(seq 1 20); do
+  if adb shell content query --uri content://media/external/audio/media \
+      --projection _display_name:title:is_music:duration \
+      | grep -Fq "RYPLAY Visual QA Track"; then
+    FOUND=1
+    break
+  fi
+  sleep 2
+done
+if [ "$FOUND" -ne 1 ]; then
+  echo "MediaStore did not index the QA audio file. Current audio rows:"
+  adb shell content query --uri content://media/external/audio/media \
+    --projection _display_name:title:is_music:duration || true
+  exit 1
+fi
 
 adb shell am start -n app.riynk.ryplay/.MainActivity
-sleep 8
+sleep 10
 adb shell screencap -p /sdcard/ryplay-library.png
 adb pull /sdcard/ryplay-library.png artifacts/library.png
 test -s artifacts/library.png
@@ -57,7 +73,12 @@ for node in root.iter("node"):
         candidates.append(((x1 + x2) // 2, (y1 + y2) // 2))
 
 if not candidates:
-    raise SystemExit("Could not locate the test track in the Library list.")
+    print("Library accessibility tree:")
+    for node in root.iter("node"):
+        label = node.attrib.get("text", "") or node.attrib.get("content-desc", "")
+        if label:
+            print(label)
+    raise SystemExit("MediaStore indexed the file, but RYPLAY did not expose the QA track in its Library list.")
 
 x, y = min(candidates, key=lambda point: point[1])
 Path("artifacts/library-tap.txt").write_text(f"tap={x},{y}\n")
