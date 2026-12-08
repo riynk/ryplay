@@ -63,6 +63,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.riynk.ryplay.data.MediaStoreMusicRepository
@@ -99,7 +100,7 @@ private val mainText = Color(0xFFF4F5FA)
 private val mutedText = Color(0xFF9BA2B3)
 private val accentColor = Color(0xFFB7C5FF)
 
-@OptIn(UnstableSaltUiApi::class)
+@OptIn(UnstableSaltUiApi::class, UnstableApi::class)
 @Composable
 private fun RYPLAYApp() {
     val context = LocalContext.current
@@ -151,7 +152,7 @@ private fun RYPLAYApp() {
     DisposableEffect(controllerFuture) {
         controllerFuture.addListener(
             { controller = runCatching { controllerFuture.get() }.getOrNull() },
-            Executor { command -> command.run() }
+            ContextCompat.getMainExecutor(context)
         )
         onDispose { MediaController.releaseFuture(controllerFuture) }
     }
@@ -760,9 +761,7 @@ private fun NowPlayingScreen(
                 Spacer(Modifier.height(3.dp))
                 BasicText("RYPLAY", style = TextStyle(color = mainText, fontSize = 12.sp, fontWeight = FontWeight.Bold))
             }
-            Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                BasicText("⋯", style = TextStyle(color = mainText, fontSize = 23.sp))
-            }
+            Spacer(Modifier.size(42.dp))
         }
 
         Spacer(Modifier.height(26.dp))
@@ -834,11 +833,9 @@ private fun NowPlayingScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TransportButton("⟲", size = 42.dp, onClick = {})
-            TransportButton("|◀", size = 48.dp, onClick = onPrevious)
-            TransportButton(if (isPlaying) "Ⅱ" else "▶", size = 62.dp, prominent = true, onClick = onToggle)
-            TransportButton("▶|", size = 48.dp, onClick = onNext)
-            TransportButton("☷", size = 42.dp, onClick = {})
+            TransportButton("|◀", size = 50.dp, onClick = onPrevious)
+            TransportButton(if (isPlaying) "Ⅱ" else "▶", size = 64.dp, prominent = true, onClick = onToggle)
+            TransportButton("▶|", size = 50.dp, onClick = onNext)
         }
     }
 }
