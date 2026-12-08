@@ -39,6 +39,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -284,6 +287,7 @@ private fun RYPLAYApp() {
                     listOf(Color(0xFF151A29), pageBackground, Color(0xFF090A0F))
                 )
             )
+            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         AnimatedContent(
             targetState = nowPlayingOpen && currentTrack != null,
