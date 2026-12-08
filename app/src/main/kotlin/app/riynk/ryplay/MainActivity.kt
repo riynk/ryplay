@@ -12,10 +12,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +37,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -212,6 +222,7 @@ private fun RYPLAYApp() {
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
+                .setArtworkUri(track.artworkUri)
                 .build()
         )
         .build()
@@ -243,38 +254,60 @@ private fun RYPLAYApp() {
                 )
             )
     ) {
-        if (nowPlayingOpen && currentTrack != null) {
-            NowPlayingScreen(
-                track = currentTrack,
-                isPlaying = isPlaying,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                onBack = { nowPlayingOpen = false },
-                onToggle = ::togglePlayback,
-                onPrevious = { controller?.seekToPreviousMediaItem() },
-                onNext = { controller?.seekToNextMediaItem() },
-                onSeek = { value -> controller?.seekTo(value) }
-            )
-        } else {
-            LibraryScreen(
-                glassSource = glassSource,
-                tracks = tracks,
-                visibleTracks = visibleTracks,
-                currentTrack = currentTrack,
-                selectedSection = selectedSection,
-                searchQuery = searchQuery,
-                isPlaying = isPlaying,
-                isLoading = isLoading,
-                hasPermission = hasPermission,
-                permissionDenied = permissionDenied,
-                onRequestPermission = { permissionLauncher.launch(audioPermission) },
-                onSectionChange = { selectedSection = it },
-                onSearchChange = { searchQuery = it },
-                onPlayTrack = { selected -> playTracks(visibleTracks, visibleTracks.indexOf(selected)) },
-                onPlayQueue = { playTracks(tracks, 0) },
-                onOpenNowPlaying = { nowPlayingOpen = true },
-                onTogglePlayback = ::togglePlayback
-            )
+        AnimatedContent(
+            targetState = nowPlayingOpen && currentTrack != null,
+            transitionSpec = {
+                if (targetState) {
+                    (slideInVertically(
+                        initialOffsetY = { height -> height / 4 },
+                        animationSpec = tween(320)
+                    ) + fadeIn(animationSpec = tween(240))) togetherWith
+                        fadeOut(animationSpec = tween(160))
+                } else {
+                    fadeIn(animationSpec = tween(240)) togetherWith
+                        (slideOutVertically(
+                            targetOffsetY = { height -> height / 4 },
+                            animationSpec = tween(320)
+                        ) + fadeOut(animationSpec = tween(180)))
+                }
+            },
+            label = "player-screen-transition"
+        ) { showNowPlaying ->
+            if (showNowPlaying && currentTrack != null) {
+                NowPlayingScreen(
+                    track = currentTrack,
+                    isPlaying = isPlaying,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onBack = { nowPlayingOpen = false },
+                    onToggle = ::togglePlayback,
+                    onPrevious = { controller?.seekToPreviousMediaItem() },
+                    onNext = { controller?.seekToNextMediaItem() },
+                    onSeek = { value -> controller?.seekTo(value) }
+                )
+            } else {
+                LibraryScreen(
+                    glassSource = glassSource,
+                    tracks = tracks,
+                    visibleTracks = visibleTracks,
+                    currentTrack = currentTrack,
+                    selectedSection = selectedSection,
+                    searchQuery = searchQuery,
+                    isPlaying = isPlaying,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    isLoading = isLoading,
+                    hasPermission = hasPermission,
+                    permissionDenied = permissionDenied,
+                    onRequestPermission = { permissionLauncher.launch(audioPermission) },
+                    onSectionChange = { selectedSection = it },
+                    onSearchChange = { searchQuery = it },
+                    onPlayTrack = { selected -> playTracks(visibleTracks, visibleTracks.indexOf(selected)) },
+                    onPlayQueue = { playTracks(tracks, 0) },
+                    onOpenNowPlaying = { nowPlayingOpen = true },
+                    onTogglePlayback = ::togglePlayback
+                )
+            }
         }
     }
 }
@@ -289,6 +322,8 @@ private fun LibraryScreen(
     selectedSection: String,
     searchQuery: String,
     isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
     isLoading: Boolean,
     hasPermission: Boolean,
     permissionDenied: Boolean,
@@ -506,6 +541,8 @@ private fun LibraryScreen(
                     glassSource = glassSource,
                     track = currentTrack,
                     isPlaying = isPlaying,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
                     onOpen = onOpenNowPlaying,
                     onToggle = onTogglePlayback
                 )
@@ -642,49 +679,87 @@ private fun MiniPlayer(
     glassSource: com.moriafly.salt.ui.material.GlassSource,
     track: Track,
     isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
     onOpen: () -> Unit,
     onToggle: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(76.dp)
-            .glass(
-                source = glassSource,
-                shape = RoundedCornerShape(24.dp),
-                effect = GlassEffect.Blur
-            )
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 11.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AlbumArt(track.artworkUri, Modifier.size(54.dp))
-        Spacer(Modifier.width(11.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            BasicText(
-                track.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = mainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            )
-            Spacer(Modifier.height(3.dp))
-            BasicText(
-                track.artist,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = mutedText, fontSize = 11.sp)
-            )
+    val totalDuration = durationMs.takeIf { it > 0L } ?: track.durationMs
+    val progress = if (totalDuration > 0L) {
+        (positionMs.toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Box(modifier = Modifier.fillMaxWidth().height(76.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .glass(
+                    source = glassSource,
+                    shape = RoundedCornerShape(24.dp),
+                    effect = GlassEffect.Blur
+                )
+                .clickable(onClick = onOpen)
+                .pointerInput(onOpen) {
+                    var dragDistance = 0f
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragDistance < -36f) onOpen()
+                            dragDistance = 0f
+                        },
+                        onDragCancel = { dragDistance = 0f }
+                    ) { change, dragAmount ->
+                        dragDistance += dragAmount
+                        change.consume()
+                    }
+                }
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AlbumArt(track.artworkUri, Modifier.size(54.dp))
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                BasicText(
+                    track.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = mainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(Modifier.height(3.dp))
+                BasicText(
+                    track.artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = mutedText, fontSize = 11.sp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggle),
+                contentAlignment = Alignment.Center
+            ) {
+                BasicText(
+                    if (isPlaying) "Ⅱ" else "▶",
+                    style = TextStyle(color = mainText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                )
+            }
         }
+
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 19.dp, vertical = 8.dp)
+                .fillMaxWidth()
+                .height(2.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center
+                .background(Color.White.copy(alpha = 0.16f))
         ) {
-            BasicText(
-                if (isPlaying) "Ⅱ" else "▶",
-                style = TextStyle(color = mainText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress)
+                    .fillMaxSize()
+                    .background(accentColor)
             )
         }
     }
@@ -735,6 +810,7 @@ private fun NowPlayingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
