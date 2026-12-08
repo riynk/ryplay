@@ -57,6 +57,23 @@ These URLs are references only; they are not copied into the APK or bundled into
 - A control without an implemented backend must not be displayed as if it works.
 - Do not claim Salt Player parity for advanced audio output, equalizer, lyrics, statistics, or system integrations until those capabilities are implemented and tested.
 
+
+
+## Current branch implementation status
+
+Implemented in the work branch:
+- Side navigation for Songs, Albums, Artists, Folders, and Playlists.
+- Search and sort modes for title, artist, album, and duration.
+- MediaStore rescan action.
+- Collection-scoped playback queues and full-path folder grouping.
+- Local persistent playlists with create, add-song, and play actions.
+- Compact SaltUI blur Mini Player and updated Now Playing structure.
+
+Still requires visual/device verification:
+- Inspect emulator screenshots against the current official Salt Player reference.
+- Verify artwork continuity, landscape layout, insets, and playback controls on a device.
+- Add no nonfunctional destinations or pretend controls.
+
 ## Acceptance checks before publishing an APK
 
 - Capture the RYPLAY library, mini-player, Now Playing, and landscape screens from an Android emulator or device.
