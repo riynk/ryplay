@@ -28,7 +28,10 @@ object MediaStoreMusicRepository {
             }
         }.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        // Do not rely on IS_MUSIC: MediaProvider can leave this flag unset for
+        // valid playable files (including some WAV/recording formats in Music/).
+        // Duration is the reliable minimum guard against empty audio placeholders.
+        val selection = "${MediaStore.Audio.Media.DURATION} > 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         val result = mutableListOf<Track>()
 
