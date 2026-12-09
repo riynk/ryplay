@@ -30,20 +30,25 @@ adb push "/tmp/RYPLAY Visual QA Track.wav" "/sdcard/Music/RYPLAY Visual QA Track
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
   -d file:///sdcard/Music/RYPLAY%20Visual%20QA%20Track.wav
 # MediaScanner broadcasts are asynchronous; wait until MediaStore exposes the row.
+# Capture the complete metadata, not just the filename: the app's repository
+# currently filters out rows whose duration is zero.
 FOUND=0
+MEDIA_ROWS=""
 for attempt in $(seq 1 20); do
-  if adb shell content query --uri content://media/external/audio/media \
-      --projection _display_name:title:is_music:duration \
-      | grep -Fq "RYPLAY Visual QA Track"; then
+  MEDIA_ROWS="$(adb shell content query --uri content://media/external/audio/media \
+    --projection _id:_display_name:title:artist:album:is_music:duration:relative_path 2>&1 || true)"
+  if printf '%s' "$MEDIA_ROWS" | grep -Fq "RYPLAY Visual QA Track"; then
     FOUND=1
     break
   fi
   sleep 2
 done
+echo "MediaStore audio rows (diagnostic):"
+printf '%s\n' "$MEDIA_ROWS"
+echo "READ_MEDIA_AUDIO permission for RYPLAY:"
+adb shell pm check-permission android.permission.READ_MEDIA_AUDIO app.riynk.ryplay || true
 if [ "$FOUND" -ne 1 ]; then
-  echo "MediaStore did not index the QA audio file. Current audio rows:"
-  adb shell content query --uri content://media/external/audio/media \
-    --projection _display_name:title:is_music:duration || true
+  echo "MediaStore did not index the QA audio file."
   exit 1
 fi
 
