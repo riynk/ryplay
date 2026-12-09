@@ -1,0 +1,82 @@
+name: UI visual review
+
+concurrency:
+  group: ryplay-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    branches: [ "riynk" ]
+  push:
+    branches: [ "saltplayer-ui-rework" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android platform
+        run: sdkmanager --channel=3 "platforms;android-37.1" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.0"
+
+      - name: Build app for visual review
+        run: gradle assembleDebug
+
+      # GitHub-hosted Linux runners expose /dev/kvm, but its default group
+      # permissions may prevent the runner user from opening it. Grant access
+      # before launching the x86_64 emulator so it uses KVM instead of TCG.
+      - name: Enable KVM acceleration
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::The runner does not expose /dev/kvm; hardware-accelerated Android emulation is unavailable."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+
+      - name: Capture Library and Now Playing screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-boot-timeout: 300
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/capture-ryplay-ui.sh
+
+      - name: Upload visual review screenshots (not an APK)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryplay-ui-visual-review
+          path: artifacts/
+          if-no-files-found: error

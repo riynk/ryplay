@@ -28,7 +28,10 @@ object MediaStoreMusicRepository {
             }
         }.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        // Do not rely on IS_MUSIC: MediaProvider can leave this flag unset for
+        // valid playable files (including some WAV/recording formats in Music/).
+        // Duration is the reliable minimum guard against empty audio placeholders.
+        val selection = "${MediaStore.Audio.Media.DURATION} > 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         val result = mutableListOf<Track>()
 
@@ -57,10 +60,12 @@ object MediaStoreMusicRepository {
                 val duration = cursor.getLong(durationColumn).coerceAtLeast(0L)
                 val rawFolder = if (folderColumn >= 0) cursor.getString(folderColumn).orEmpty() else ""
 
+                // Keep the full directory path as the grouping key. Using only the
+                // final folder name can merge unrelated folders with the same name.
                 val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    rawFolder.trimEnd('/').substringAfterLast('/', rawFolder).ifBlank { "Music" }
+                    rawFolder.trimEnd('/').ifBlank { "Music" }
                 } else {
-                    rawFolder.substringBeforeLast('/', "Music").substringAfterLast('/').ifBlank { "Music" }
+                    rawFolder.substringBeforeLast('/', "Music").ifBlank { "Music" }
                 }
 
                 val contentUri = ContentUris.withAppendedId(collection, id)

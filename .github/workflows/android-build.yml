@@ -1,5 +1,9 @@
 name: Android build
 
+concurrency:
+  group: ryplay-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ "riynk" ]
@@ -36,7 +40,10 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug
 
+      # Pull-request builds are for internal verification only. Publish the
+      # debug artifact only after a change reaches the repository's default branch.
       - name: Upload debug APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/riynk'
         uses: actions/upload-artifact@v4
         with:
           name: ryplay-debug-apk
